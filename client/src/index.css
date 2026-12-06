@@ -1,0 +1,54 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: light;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  @apply bg-gray-50 text-gray-900 antialiased;
+  font-family: 'Inter', system-ui, sans-serif;
+}
+
+.font-display {
+  font-family: 'Plus Jakarta Sans', 'Inter', sans-serif;
+}
+
+/* Theme accents for public profile */
+.theme-emerald {
+  --accent: #256a44;
+  --accent-soft: #d6f5e3;
+}
+.theme-sunset {
+  --accent: #c2410c;
+  --accent-soft: #ffedd5;
+}
+.theme-ocean {
+  --accent: #0369a1;
+  --accent-soft: #e0f2fe;
+}
+.theme-grape {
+  --accent: #7e22ce;
+  --accent-soft: #f3e8ff;
+}
+.theme-mono {
+  --accent: #111827;
+  --accent-soft: #f3f4f6;
+}
+
+.link-button {
+  transition:
+    transform 0.15s ease,
+    box-shadow 0.15s ease;
+}
+.link-button:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 8px 20px -8px rgb(0 0 0 / 0.25);
+}
