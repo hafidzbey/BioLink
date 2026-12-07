@@ -71,6 +71,20 @@ export interface PublicProfile {
   links: { id: string; title: string; url: string; icon: string }[];
 }
 
+export interface Analytics {
+  totals: {
+    profileViews: number;
+    totalClicks: number;
+    totalLinks: number;
+    activeLinks: number;
+    clicks7d: number;
+    ctr: number;
+  };
+  clicksByDay: { date: string; clicks: number }[];
+  topLinks: { title: string; clicks: number; icon: string }[];
+  referrers: { referrer: string; count: number }[];
+}
+
 // --- Auth ---
 export const api = {
   register: (body: {
@@ -105,6 +119,8 @@ export const api = {
 
   // --- Links ---
   listLinks: () => request<{ links: Link[] }>('/links'),
+
+  analytics: () => request<Analytics>('/links/analytics'),
 
   createLink: (body: { title: string; url: string; icon?: string }) =>
     request<{ link: Link }>('/links', {

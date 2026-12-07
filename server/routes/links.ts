@@ -1,8 +1,8 @@
 import { Router, type Request, type Response } from 'express';
-import { and, asc, eq } from 'drizzle-orm';
+import { and, asc, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../db';
-import { links } from '../db/schema';
+import { links, linkClicks, users } from '../db/schema';
 import { requireAuth, getSession } from '../auth';
 
 const router = Router();
@@ -46,6 +46,103 @@ router.get('/', requireAuth, async (req: Request, res: Response) => {
     .where(eq(links.userId, session.userId))
     .orderBy(asc(links.position));
   res.json({ links: rows });
+});
+
+// GET /api/links/analytics — dashboard KPIs + charts (define before :id routes)
+router.get('/analytics', requireAuth, async (req: Request, res: Response) => {
+  const session = getSession(req)!;
+  const userId = session.userId;
+
+  // Totals
+  const [totals] = await db
+    .select({
+      totalLinks: sql<number>`count(*)::int`,
+      activeLinks: sql<number>`count(*) FILTER (WHERE ${links.active} = true)::int`,
+      totalClicks: sql<number>`COALESCE(sum(${links.clicks}), 0)::int`,
+    })
+    .from(links)
+    .where(eq(links.userId, userId));
+
+  const [profile] = await db
+    .select({ profileViews: users.profileViews })
+    .from(users)
+    .where(eq(users.id, userId))
+    .limit(1);
+
+  // Clicks in the last 7 days
+  const [recent] = await db
+    .select({
+      clicks7d: sql<number>`count(*)::int`,
+    })
+    .from(linkClicks)
+    .innerJoin(links, eq(links.id, linkClicks.linkId))
+    .where(
+      sql`${links.userId} = ${userId} AND ${linkClicks.clickedAt} >= now() - interval '7 days'`
+    );
+
+  // Clicks per day, last 14 days (continuous series)
+  const raw = await db.execute<{ day: string; clicks: number }>(sql`
+    SELECT to_char(${linkClicks.clickedAt} AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day,
+           count(*)::int AS clicks
+    FROM ${linkClicks}
+    INNER JOIN ${links} ON ${links.id} = ${linkClicks.linkId}
+    WHERE ${links.userId} = ${userId}
+      AND ${linkClicks.clickedAt} >= (now() - interval '13 days')::date
+    GROUP BY day
+    ORDER BY day
+  `);
+
+  const byDay = new Map<string, number>();
+  for (const row of raw.rows) byDay.set(row.day, Number(row.clicks));
+  const clicksByDay: { date: string; clicks: number }[] = [];
+  for (let i = 13; i >= 0; i--) {
+    const d = new Date();
+    d.setUTCDate(d.getUTCDate() - i);
+    const iso = d.toISOString().slice(0, 10);
+    clicksByDay.push({ date: iso, clicks: byDay.get(iso) ?? 0 });
+  }
+
+  // Top links by clicks
+  const topLinks = await db
+    .select({ title: links.title, clicks: links.clicks, icon: links.icon })
+    .from(links)
+    .where(eq(links.userId, userId))
+    .orderBy(sql`${links.clicks} DESC`)
+    .limit(6);
+
+  // Referrer breakdown
+  const refRaw = await db.execute<{ referrer: string; count: number }>(sql`
+    SELECT COALESCE(NULLIF(${linkClicks.referrer}, ''), 'Direct') AS referrer,
+           count(*)::int AS count
+    FROM ${linkClicks}
+    INNER JOIN ${links} ON ${links.id} = ${linkClicks.linkId}
+    WHERE ${links.userId} = ${userId}
+    GROUP BY referrer
+    ORDER BY count DESC
+    LIMIT 6
+  `);
+  const referrers = refRaw.rows.map((r) => ({
+    referrer: r.referrer,
+    count: Number(r.count),
+  }));
+
+  const profileViews = profile?.profileViews ?? 0;
+  const totalClicks = totals?.totalClicks ?? 0;
+  const ctr = profileViews > 0 ? Math.round((totalClicks / profileViews) * 1000) / 10 : 0;
+
+  res.json({
+    totals: {
+      profileViews,
+      totalClicks,
+      totalLinks: totals?.totalLinks ?? 0,
+      activeLinks: totals?.activeLinks ?? 0,
+      clicks7d: recent?.clicks7d ?? 0,
+      ctr,
+    },
+    clicksByDay,
+    topLinks,
+    referrers,
+  });
 });
 
 // POST /api/links — create a link

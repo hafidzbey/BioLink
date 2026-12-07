@@ -1,13 +1,31 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { api, getToken, setToken, type User, type Link as LinkT } from '../lib/api';
+import {
+  ResponsiveContainer,
+  AreaChart,
+  Area,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  BarChart,
+  Bar,
+  PieChart,
+  Pie,
+  Cell,
+  Legend,
+} from 'recharts';
+import { api, getToken, setToken, type User, type Link as LinkT, type Analytics } from '../lib/api';
 
 const THEMES = ['emerald', 'sunset', 'ocean', 'grape', 'mono'] as const;
+
+const CHART_COLORS = ['#256a44', '#46c08a', '#7bd9ad', '#0ea5e9', '#f59e0b', '#a855f7'];
 
 export default function Dashboard() {
   const navigate = useNavigate();
   const [user, setUser] = useState<User | null>(null);
   const [links, setLinks] = useState<LinkT[]>([]);
+  const [analytics, setAnalytics] = useState<Analytics | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -27,9 +45,14 @@ export default function Dashboard() {
 
   const loadAll = useCallback(async () => {
     try {
-      const [me, linkData] = await Promise.all([api.me(), api.listLinks()]);
+      const [me, linkData, stats] = await Promise.all([
+        api.me(),
+        api.listLinks(),
+        api.analytics(),
+      ]);
       setUser(me.user);
       setLinks(linkData.links);
+      setAnalytics(stats);
       setProfileForm({
         displayName: me.user.displayName,
         bio: me.user.bio,
@@ -274,6 +297,129 @@ export default function Dashboard() {
             </form>
           )}
         </section>
+
+        {/* Analytics charts */}
+        {analytics && (
+          <section className="mt-6 rounded-3xl border border-gray-100 bg-white p-6 shadow-sm">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="font-display text-lg font-bold text-gray-900">
+                  Analytics
+                </h3>
+                <p className="text-sm text-gray-600">
+                  Click-through rate {analytics.totals.ctr}% ·{' '}
+                  {analytics.totals.clicks7d} clicks in the last 7 days
+                </p>
+              </div>
+              <span className="rounded-full bg-brand-100 px-3 py-1 text-xs font-semibold text-brand-700">
+                Last 14 days
+              </span>
+            </div>
+
+            <div className="mt-5 grid gap-6 lg:grid-cols-3">
+              {/* Clicks over time */}
+              <div className="lg:col-span-2">
+                <h4 className="text-sm font-semibold text-gray-700">
+                  Clicks over time
+                </h4>
+                <div className="mt-2 h-56">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <AreaChart data={analytics.clicksByDay}>
+                      <defs>
+                        <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="0%" stopColor="#256a44" stopOpacity={0.35} />
+                          <stop offset="100%" stopColor="#256a44" stopOpacity={0} />
+                        </linearGradient>
+                      </defs>
+                      <CartesianGrid strokeDasharray="3 3" vertical={false} />
+                      <XAxis
+                        dataKey="date"
+                        tick={{ fontSize: 10 }}
+                        tickFormatter={(v: string) => v.slice(5)}
+                      />
+                      <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
+                      <Tooltip />
+                      <Area
+                        type="monotone"
+                        dataKey="clicks"
+                        stroke="#256a44"
+                        strokeWidth={2}
+                        fill="url(#bg)"
+                      />
+                    </AreaChart>
+                  </ResponsiveContainer>
+                </div>
+              </div>
+
+              {/* Referrers */}
+              <div>
+                <h4 className="text-sm font-semibold text-gray-700">
+                  Traffic sources
+                </h4>
+                {analytics.referrers.length === 0 ? (
+                  <p className="mt-6 text-sm text-gray-400">
+                    No click data yet.
+                  </p>
+                ) : (
+                  <div className="mt-2 h-56">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <PieChart>
+                        <Pie
+                          data={analytics.referrers}
+                          dataKey="count"
+                          nameKey="referrer"
+                          innerRadius={45}
+                          outerRadius={75}
+                          paddingAngle={3}
+                        >
+                          {analytics.referrers.map((_, i) => (
+                            <Cell
+                              key={i}
+                              fill={CHART_COLORS[i % CHART_COLORS.length]}
+                            />
+                          ))}
+                        </Pie>
+                        <Tooltip />
+                        <Legend wrapperStyle={{ fontSize: 11 }} />
+                      </PieChart>
+                    </ResponsiveContainer>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Top links */}
+            {analytics.topLinks.some((l) => l.clicks > 0) && (
+              <div className="mt-6">
+                <h4 className="text-sm font-semibold text-gray-700">
+                  Top links by clicks
+                </h4>
+                <div className="mt-2 h-56">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart
+                      data={analytics.topLinks.map((l) => ({
+                        name: l.title,
+                        clicks: l.clicks,
+                      }))}
+                      layout="vertical"
+                    >
+                      <CartesianGrid strokeDasharray="3 3" horizontal={false} />
+                      <XAxis type="number" allowDecimals={false} tick={{ fontSize: 11 }} />
+                      <YAxis
+                        type="category"
+                        dataKey="name"
+                        width={120}
+                        tick={{ fontSize: 11 }}
+                      />
+                      <Tooltip />
+                      <Bar dataKey="clicks" fill="#256a44" radius={[0, 6, 6, 0]} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              </div>
+            )}
+          </section>
+        )}
 
         {/* Share + QR */}
         <section className="mt-6 grid gap-6 lg:grid-cols-[1fr_auto]">
